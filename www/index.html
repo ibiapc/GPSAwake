@@ -542,6 +542,9 @@
           <button id="btnPip" type="button">Picture-in-Picture</button>
           <button id="btnTestSound" type="button">Testar alarme</button>
         </div>
+        <button id="btnNativePerms" type="button" class="wide" style="display:none; font-size:12px; color:var(--muted);">
+          Ajustar permissões / bateria (2º plano)
+        </button>
 
         <div id="feedbackMsg" class="msg"></div>
       </section>
@@ -563,7 +566,7 @@
     <button id="btnStopRing" class="ring-stop-btn" type="button">Parar alarme</button>
   </div>
 
-  <div class="version-badge">v1.0.1</div>
+  <div class="version-badge">v1.1.0</div>
 
   <canvas id="pipCanvas" width="320" height="180" class="hidden-media"></canvas>
   <video id="pipVideo" muted playsinline autoplay class="hidden-media"></video>
@@ -591,6 +594,14 @@
       const elBtnPip = document.getElementById("btnPip");
       const elBtnTestSound = document.getElementById("btnTestSound");
       const elBtnCenter = document.getElementById("btnCenter");
+      const elBtnNativePerms = document.getElementById("btnNativePerms");
+      const hasNativeBridge = !!window.AndroidAlarmBridge;
+      if (hasNativeBridge && elBtnNativePerms) {
+        elBtnNativePerms.style.display = "block";
+        elBtnNativePerms.addEventListener("click", () => {
+          try { window.AndroidAlarmBridge.openAppSettings(); } catch (_) {}
+        });
+      }
       const elFeedback = document.getElementById("feedbackMsg");
       const elInputSaveName = document.getElementById("inputSaveName");
       const elBtnSaveTarget = document.getElementById("btnSaveTarget");
@@ -848,6 +859,9 @@
         }
         if (navigator.vibrate) navigator.vibrate(0);
         elRingBanner.classList.remove("active");
+        if (hasNativeBridge) {
+          try { window.AndroidAlarmBridge.stopService(); } catch (_) {}
+        }
         releaseWakeLock();
         updateStatusUI();
         setMsg("Alarme interrompido.");
@@ -913,6 +927,9 @@
         ensureAudio();
         if (isArmed) {
           isArmed = false;
+          if (hasNativeBridge) {
+            try { window.AndroidAlarmBridge.stopService(); } catch (_) {}
+          }
           releaseWakeLock();
           setMsg("Monitoramento pausado.");
         } else {
@@ -923,7 +940,25 @@
           }
           startGeoWatch();
           requestWakeLock();
-          setMsg("Despertador ativado. Mantenha o GPS ligado.");
+          if (hasNativeBridge) {
+            try {
+              const res = window.AndroidAlarmBridge.startService(
+                target.lat,
+                target.lng,
+                radiusMeters,
+                target.name || "Destino"
+              );
+              if (res === "NEED_LOCATION_PERMISSION") {
+                setMsg("Conceda permissão de localização e toque em Ativar novamente.");
+              } else {
+                setMsg("Despertador ativo em 2º plano — pode minimizar ou bloquear a tela.");
+              }
+            } catch (_) {
+              setMsg("Despertador ativado. Mantenha o GPS ligado.");
+            }
+          } else {
+            setMsg("Despertador ativado. Mantenha o GPS ligado.");
+          }
           updateDistance();
         }
         updateStatusUI();
@@ -1102,6 +1137,15 @@
           map.setView([last.lat, last.lng], 14);
         }
       } catch (_) {}
+
+      if (hasNativeBridge) {
+        try {
+          if (window.AndroidAlarmBridge.isRunning()) {
+            isArmed = true;
+            updateStatusUI();
+          }
+        } catch (_) {}
+      }
 
       // Dentro do APK Capacitor os arquivos já estão embutidos localmente,
       // então só registramos o Service Worker quando rodar fora do app nativo.
