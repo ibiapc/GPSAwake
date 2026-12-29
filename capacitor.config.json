@@ -1,0 +1,10 @@
+{
+  "appId": "com.tanatos.naodurmanoponto",
+  "appName": "Não durma no ponto",
+  "webDir": "www",
+  "backgroundColor": "#09090b",
+  "android": {
+    "backgroundColor": "#09090b",
+    "allowMixedContent": false
+  }
+}

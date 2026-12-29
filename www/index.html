@@ -1,0 +1,1117 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="background-color" content="#09090b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Não Durma" />
+  <meta name="description" content="Despertador por GPS com mapa escuro, destinos salvos e rastreamento em Picture-in-Picture." />
+  <title>Não durma no ponto</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #111114;
+      --surface-2: #18181c;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --text: #fafafa;
+      --muted: #a1a1aa;
+      --subtle: #71717a;
+      --accent: #fafafa;
+      --accent-ink: #09090b;
+      --radius: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.4;
+      overscroll-behavior: none;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      min-height: 100dvh;
+      padding-top: var(--safe-top);
+      padding-bottom: calc(16px + var(--safe-bottom));
+      padding-left: var(--safe-left);
+      padding-right: var(--safe-right);
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      position: sticky;
+      top: 0;
+      z-index: 500;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand .sub {
+      color: var(--subtle);
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+
+    .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--subtle);
+    }
+
+    .status-pill.tracking .status-dot {
+      background: #fafafa;
+      box-shadow: 0 0 0 3px rgba(250, 250, 250, 0.2);
+      animation: pulse 1.6s infinite;
+    }
+
+    .status-pill.ringing {
+      border-color: #fafafa;
+      color: #09090b;
+      background: #fafafa;
+      font-weight: 700;
+    }
+
+    .status-pill.ringing .status-dot {
+      background: #09090b;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    main {
+      width: 100%;
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .map-wrap {
+      position: relative;
+      height: 40dvh;
+      min-height: 240px;
+      max-height: 420px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: var(--surface);
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #09090b;
+    }
+
+    .map-overlay-btn {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      z-index: 400;
+      border: 1px solid var(--border-strong);
+      background: rgba(17, 17, 20, 0.92);
+      color: var(--text);
+      font-size: 12px;
+      font-family: var(--font-sans);
+      padding: 8px 10px;
+      border-radius: var(--radius);
+      cursor: pointer;
+    }
+
+    .map-hint {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      z-index: 400;
+      background: rgba(9, 9, 11, 0.86);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: var(--radius);
+      pointer-events: none;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .telemetry {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .metric {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+    }
+
+    .metric-label {
+      font-size: 11px;
+      color: var(--subtle);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .metric-val {
+      margin-top: 2px;
+      font-family: var(--font-mono);
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    input[type="text"],
+    input[type="search"] {
+      width: 100%;
+      min-width: 0;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 11px;
+      font: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+
+    input[type="text"]:focus,
+    input[type="search"]:focus {
+      border-color: var(--border-strong);
+    }
+
+    button {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+    }
+
+    button:active {
+      opacity: 0.8;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      border-color: var(--accent);
+      font-weight: 650;
+    }
+
+    button.wide {
+      width: 100%;
+      padding: 12px;
+    }
+
+    .actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .slider-head strong {
+      font-family: var(--font-mono);
+      color: var(--text);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #fafafa;
+      cursor: pointer;
+    }
+
+    .section-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .saved-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .saved-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .saved-info {
+      min-width: 0;
+      flex: 1;
+      cursor: pointer;
+    }
+
+    .saved-name {
+      font-size: 13px;
+      font-weight: 550;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .saved-coords {
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--subtle);
+    }
+
+    .btn-sm {
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+
+    .msg {
+      font-size: 12px;
+      color: var(--muted);
+      min-height: 16px;
+    }
+
+    .ring-banner {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      background: rgba(9, 9, 11, 0.96);
+      padding: 24px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 16px;
+    }
+
+    .ring-banner.active {
+      display: flex;
+    }
+
+    .ring-banner h2 {
+      margin: 0;
+      font-size: 28px;
+      letter-spacing: -0.02em;
+    }
+
+    .ring-banner p {
+      margin: 0;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 15px;
+    }
+
+    .ring-stop-btn {
+      width: 100%;
+      max-width: 320px;
+      padding: 16px;
+      font-size: 16px;
+      font-weight: 700;
+      background: #fafafa;
+      color: #09090b;
+      border: none;
+      border-radius: var(--radius);
+    }
+
+    .version-badge {
+      position: fixed;
+      right: calc(10px + var(--safe-right));
+      bottom: calc(6px + var(--safe-bottom));
+      z-index: 450;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--subtle);
+      background: rgba(9, 9, 11, 0.72);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+
+    .leaflet-tile-pane {
+      filter: invert(1) grayscale(1) brightness(0.85) contrast(1.1);
+    }
+
+    .leaflet-control-zoom a {
+      background: #18181c !important;
+      color: #fafafa !important;
+      border-color: #27272a !important;
+    }
+
+    .leaflet-control-attribution {
+      background: rgba(9, 9, 11, 0.78) !important;
+      color: #71717a !important;
+      font-size: 9px !important;
+    }
+
+    .leaflet-control-attribution a {
+      color: #a1a1aa !important;
+    }
+
+    .hidden-media {
+      position: fixed;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      left: -9999px;
+      top: -9999px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>Não durma no ponto</h1>
+        <span class="sub">Despertador GPS</span>
+      </div>
+      <div class="header-meta">
+        <span id="statusPill" class="status-pill">
+          <span class="status-dot"></span>
+          <span id="statusText">Pronto</span>
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <div class="map-wrap">
+        <div id="map"></div>
+        <div class="map-hint">Toque no mapa para definir o ponto</div>
+        <button id="btnCenter" class="map-overlay-btn" type="button">Minha posição</button>
+      </div>
+
+      <section class="panel">
+        <div class="telemetry">
+          <div class="metric">
+            <div class="metric-label">Distância</div>
+            <div id="metricDist" class="metric-val">--</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Raio</div>
+            <div id="metricRadius" class="metric-val">500 m</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Precisão</div>
+            <div id="metricAcc" class="metric-val">--</div>
+          </div>
+        </div>
+
+        <div class="row">
+          <input
+            id="inputCoords"
+            type="text"
+            placeholder="Coordenadas (-22.90, -43.17) ou link do Google Maps"
+            autocomplete="off"
+          />
+          <button id="btnParse" type="button">Ir</button>
+        </div>
+
+        <div>
+          <div class="slider-head">
+            <span>Raio do alarme</span>
+            <strong id="radiusLabel">500 m</strong>
+          </div>
+          <input id="radiusRange" type="range" min="100" max="3000" step="50" value="500" />
+        </div>
+
+        <button id="btnToggleAlarm" class="primary wide" type="button" disabled>
+          Ativar despertador
+        </button>
+
+        <div class="actions-grid">
+          <button id="btnPip" type="button">Picture-in-Picture</button>
+          <button id="btnTestSound" type="button">Testar alarme</button>
+        </div>
+
+        <div id="feedbackMsg" class="msg"></div>
+      </section>
+
+      <section class="panel">
+        <div class="section-title">Destinos salvos</div>
+        <div class="row">
+          <input id="inputSaveName" type="text" placeholder="Nome do destino (ex.: Trabalho, Estação)" />
+          <button id="btnSaveTarget" type="button" disabled>Salvar</button>
+        </div>
+        <div id="savedList" class="saved-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <div id="ringBanner" class="ring-banner" role="alertdialog" aria-modal="true">
+    <h2>Chegando ao ponto</h2>
+    <p id="ringDistText">Você entrou no raio configurado.</p>
+    <button id="btnStopRing" class="ring-stop-btn" type="button">Parar alarme</button>
+  </div>
+
+  <div class="version-badge">v1.0.1</div>
+
+  <canvas id="pipCanvas" width="320" height="180" class="hidden-media"></canvas>
+  <video id="pipVideo" muted playsinline autoplay class="hidden-media"></video>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script>
+    (() => {
+      const STORAGE_KEY = "nao_durma_no_ponto_saved_v1";
+      const LAST_TARGET_KEY = "nao_durma_no_ponto_last_v1";
+      const DEFAULT_CENTER = [-22.9068, -43.1729];
+
+      const elStatusPill = document.getElementById("statusPill");
+      const elStatusText = document.getElementById("statusText");
+      const elMetricDist = document.getElementById("metricDist");
+      const elMetricRadius = document.getElementById("metricRadius");
+      const elMetricAcc = document.getElementById("metricAcc");
+      const elInputCoords = document.getElementById("inputCoords");
+      const elBtnParse = document.getElementById("btnParse");
+      const elRadiusRange = document.getElementById("radiusRange");
+      const elRadiusLabel = document.getElementById("radiusLabel");
+      const elBtnToggleAlarm = document.getElementById("btnToggleAlarm");
+      const elBtnPip = document.getElementById("btnPip");
+      const elBtnTestSound = document.getElementById("btnTestSound");
+      const elBtnCenter = document.getElementById("btnCenter");
+      const elFeedback = document.getElementById("feedbackMsg");
+      const elInputSaveName = document.getElementById("inputSaveName");
+      const elBtnSaveTarget = document.getElementById("btnSaveTarget");
+      const elSavedList = document.getElementById("savedList");
+      const elRingBanner = document.getElementById("ringBanner");
+      const elRingDistText = document.getElementById("ringDistText");
+      const elBtnStopRing = document.getElementById("btnStopRing");
+      const pipCanvas = document.getElementById("pipCanvas");
+      const pipVideo = document.getElementById("pipVideo");
+      const pipCtx = pipCanvas.getContext("2d");
+
+      let map = null;
+      let userMarker = null;
+      let targetMarker = null;
+      let targetCircle = null;
+      let userPos = null;
+      let target = null; // { lat, lng, name? }
+      let radiusMeters = Number(elRadiusRange.value) || 500;
+      let isArmed = false;
+      let isRinging = false;
+      let watchId = null;
+      let wakeLock = null;
+      let audioCtx = null;
+      let alarmTimer = null;
+      let currentDistance = null;
+      let currentAccuracy = null;
+
+      function setMsg(text) {
+        elFeedback.textContent = text || "";
+      }
+
+      function formatDist(m) {
+        if (m == null || !Number.isFinite(m)) return "--";
+        if (m >= 1000) return (m / 1000).toFixed(2) + " km";
+        return Math.round(m) + " m";
+      }
+
+      function haversine(lat1, lon1, lat2, lon2) {
+        const R = 6371000;
+        const toRad = (deg) => (deg * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a =
+          Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function updateStatusUI() {
+        elStatusPill.classList.remove("tracking", "ringing");
+        if (isRinging) {
+          elStatusPill.classList.add("ringing");
+          elStatusText.textContent = "Tocando";
+        } else if (isArmed) {
+          elStatusPill.classList.add("tracking");
+          elStatusText.textContent = "Monitorando";
+        } else {
+          elStatusText.textContent = "Pronto";
+        }
+        elBtnToggleAlarm.textContent = isArmed ? "Desativar despertador" : "Ativar despertador";
+        elBtnToggleAlarm.disabled = !target;
+        elBtnSaveTarget.disabled = !target;
+        drawPipFrame();
+      }
+
+      function drawPipFrame() {
+        if (!pipCtx) return;
+        const w = pipCanvas.width;
+        const h = pipCanvas.height;
+        pipCtx.fillStyle = isRinging ? "#fafafa" : "#09090b";
+        pipCtx.fillRect(0, 0, w, h);
+
+        pipCtx.strokeStyle = isRinging ? "#09090b" : "#27272a";
+        pipCtx.lineWidth = 2;
+        pipCtx.strokeRect(8, 8, w - 16, h - 16);
+
+        const fg = isRinging ? "#09090b" : "#fafafa";
+        const muted = isRinging ? "#3f3f46" : "#a1a1aa";
+
+        pipCtx.fillStyle = muted;
+        pipCtx.font = "600 13px ui-monospace, monospace";
+        const stateText = isRinging ? "ALARME TOCANDO" : isArmed ? "MONITORANDO" : "PAUSADO";
+        pipCtx.fillText(stateText, 22, 34);
+
+        pipCtx.fillStyle = fg;
+        pipCtx.font = "700 44px ui-monospace, monospace";
+        pipCtx.fillText(formatDist(currentDistance), 22, 92);
+
+        pipCtx.fillStyle = muted;
+        pipCtx.font = "500 13px -apple-system, Roboto, sans-serif";
+        const targetLabel = target?.name ? target.name : target ? `${target.lat.toFixed(4)}, ${target.lng.toFixed(4)}` : "Sem destino";
+        pipCtx.fillText(targetLabel.slice(0, 28), 22, 126);
+
+        pipCtx.font = "500 12px ui-monospace, monospace";
+        const accText = currentAccuracy != null ? `GPS ±${Math.round(currentAccuracy)}m` : "GPS --";
+        pipCtx.fillText(`Raio ${radiusMeters}m  |  ${accText}`, 22, 154);
+      }
+
+      function initMap() {
+        map = L.map("map", {
+          zoomControl: true,
+          attributionControl: true
+        }).setView(DEFAULT_CENTER, 12);
+
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors",
+          maxZoom: 19
+        }).addTo(map);
+
+        map.on("click", (e) => {
+          setTarget(e.latlng.lat, e.latlng.lng, "Ponto no mapa");
+        });
+      }
+
+      function setTarget(lat, lng, name) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+        target = { lat, lng, name: name || "" };
+        try {
+          localStorage.setItem(LAST_TARGET_KEY, JSON.stringify({ ...target, radiusMeters }));
+        } catch (_) {}
+
+        if (targetMarker) {
+          targetMarker.setLatLng([lat, lng]);
+        } else {
+          targetMarker = L.circleMarker([lat, lng], {
+            radius: 8,
+            color: "#fafafa",
+            weight: 2,
+            fillColor: "#09090b",
+            fillOpacity: 1
+          }).addTo(map);
+        }
+
+        if (targetCircle) {
+          targetCircle.setLatLng([lat, lng]).setRadius(radiusMeters);
+        } else {
+          targetCircle = L.circle([lat, lng], {
+            radius: radiusMeters,
+            color: "#fafafa",
+            weight: 1.5,
+            opacity: 0.75,
+            fillColor: "#fafafa",
+            fillOpacity: 0.1
+          }).addTo(map);
+        }
+
+        elInputCoords.value = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        updateDistance();
+        updateStatusUI();
+        setMsg(`Destino definido: ${name || elInputCoords.value}`);
+      }
+
+      function updateDistance() {
+        if (!userPos || !target) {
+          currentDistance = null;
+          elMetricDist.textContent = "--";
+          drawPipFrame();
+          return;
+        }
+        currentDistance = haversine(userPos.lat, userPos.lng, target.lat, target.lng);
+        elMetricDist.textContent = formatDist(currentDistance);
+        drawPipFrame();
+
+        if (isArmed && !isRinging && currentDistance <= radiusMeters) {
+          triggerAlarm();
+        }
+      }
+
+      function parseLocationInput(raw) {
+        const text = (raw || "").trim();
+        if (!text) return null;
+
+        const pairRegex = /(-?\d{1,2}\.\d+)\s*[,; ]\s*(-?\d{1,3}\.\d+)/;
+        const patterns = [
+          /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/,
+          /[?&]q=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/,
+          /[?&]ll=(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/,
+          /!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,
+          pairRegex
+        ];
+
+        for (const regex of patterns) {
+          const match = text.match(regex);
+          if (match) {
+            const lat = parseFloat(match[1]);
+            const lng = parseFloat(match[2]);
+            if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+              return { lat, lng };
+            }
+          }
+        }
+        return null;
+      }
+
+      function ensureAudio() {
+        if (!audioCtx) {
+          const Ctx = window.AudioContext || window.webkitAudioContext;
+          if (Ctx) audioCtx = new Ctx();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playBeepBurst() {
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        for (let i = 0; i < 3; i++) {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "square";
+          osc.frequency.setValueAtTime(i % 2 === 0 ? 880 : 1120, now + i * 0.16);
+          gain.gain.setValueAtTime(0.001, now + i * 0.16);
+          gain.gain.exponentialRampToValueAtTime(0.28, now + i * 0.16 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.16 + 0.14);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + i * 0.16);
+          osc.stop(now + i * 0.16 + 0.15);
+        }
+      }
+
+      function triggerAlarm() {
+        isRinging = true;
+        elRingDistText.textContent = `Distância atual: ${formatDist(currentDistance)} (raio: ${radiusMeters} m)`;
+        elRingBanner.classList.add("active");
+        updateStatusUI();
+
+        playBeepBurst();
+        alarmTimer = setInterval(() => {
+          playBeepBurst();
+          if (navigator.vibrate) navigator.vibrate([350, 150, 350]);
+        }, 1200);
+
+        if ("Notification" in window && Notification.permission === "granted") {
+          try {
+            new Notification("Não durma no ponto", {
+              body: `Você está a ${formatDist(currentDistance)} do seu destino.`,
+              icon: "./icons/icon-192.png",
+              tag: "gps-alarm",
+              renotify: true
+            });
+          } catch (_) {}
+        }
+      }
+
+      function stopAlarm() {
+        isRinging = false;
+        isArmed = false;
+        if (alarmTimer) {
+          clearInterval(alarmTimer);
+          alarmTimer = null;
+        }
+        if (navigator.vibrate) navigator.vibrate(0);
+        elRingBanner.classList.remove("active");
+        releaseWakeLock();
+        updateStatusUI();
+        setMsg("Alarme interrompido.");
+      }
+
+      async function requestWakeLock() {
+        if (!("wakeLock" in navigator)) return;
+        try {
+          wakeLock = await navigator.wakeLock.request("screen");
+          wakeLock.addEventListener("release", () => {
+            wakeLock = null;
+          });
+        } catch (_) {}
+      }
+
+      function releaseWakeLock() {
+        if (wakeLock) {
+          wakeLock.release().catch(() => {});
+          wakeLock = null;
+        }
+      }
+
+      function startGeoWatch() {
+        if (!("geolocation" in navigator)) {
+          setMsg("Geolocalização não suportada neste dispositivo.");
+          return;
+        }
+        if (watchId != null) return;
+        watchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            const { latitude, longitude, accuracy } = pos.coords;
+            userPos = { lat: latitude, lng: longitude };
+            currentAccuracy = accuracy;
+            elMetricAcc.textContent = accuracy != null ? `±${Math.round(accuracy)} m` : "--";
+
+            if (userMarker) {
+              userMarker.setLatLng([latitude, longitude]);
+            } else {
+              userMarker = L.circleMarker([latitude, longitude], {
+                radius: 7,
+                color: "#09090b",
+                weight: 2,
+                fillColor: "#fafafa",
+                fillOpacity: 1
+              }).addTo(map);
+              if (!target) map.setView([latitude, longitude], 14);
+            }
+            updateDistance();
+          },
+          (err) => {
+            setMsg(`Erro no GPS: ${err.message}`);
+          },
+          {
+            enableHighAccuracy: true,
+            maximumAge: 1000,
+            timeout: 15000
+          }
+        );
+      }
+
+      function toggleAlarm() {
+        if (!target) return;
+        ensureAudio();
+        if (isArmed) {
+          isArmed = false;
+          releaseWakeLock();
+          setMsg("Monitoramento pausado.");
+        } else {
+          isArmed = true;
+          isRinging = false;
+          if ("Notification" in window && Notification.permission === "default") {
+            Notification.requestPermission().catch(() => {});
+          }
+          startGeoWatch();
+          requestWakeLock();
+          setMsg("Despertador ativado. Mantenha o GPS ligado.");
+          updateDistance();
+        }
+        updateStatusUI();
+      }
+
+      async function togglePip() {
+        if (!document.pictureInPictureEnabled) {
+          setMsg("Picture-in-Picture não está disponível neste navegador.");
+          return;
+        }
+        try {
+          if (document.pictureInPictureElement) {
+            await document.exitPictureInPicture();
+            setMsg("Picture-in-Picture fechado.");
+            return;
+          }
+          drawPipFrame();
+          if (!pipVideo.srcObject && pipCanvas.captureStream) {
+            pipVideo.srcObject = pipCanvas.captureStream(1);
+          }
+          await pipVideo.play();
+          await pipVideo.requestPictureInPicture();
+          setMsg("Picture-in-Picture ativo para acompanhar a distância.");
+        } catch (err) {
+          setMsg("Não foi possível abrir o Picture-in-Picture neste momento.");
+        }
+      }
+
+      function loadSaved() {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+          return [];
+        }
+      }
+
+      function saveList(list) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        } catch (_) {}
+      }
+
+      function renderSaved() {
+        const list = loadSaved();
+        elSavedList.innerHTML = "";
+        if (!list.length) {
+          const empty = document.createElement("div");
+          empty.className = "msg";
+          empty.textContent = "Nenhum destino salvo ainda.";
+          elSavedList.appendChild(empty);
+          return;
+        }
+
+        list.forEach((item, index) => {
+          const row = document.createElement("div");
+          row.className = "saved-item";
+
+          const info = document.createElement("div");
+          info.className = "saved-info";
+          info.addEventListener("click", () => {
+            if (Number.isFinite(item.radiusMeters)) {
+              radiusMeters = item.radiusMeters;
+              elRadiusRange.value = String(radiusMeters);
+              elRadiusLabel.textContent = `${radiusMeters} m`;
+              elMetricRadius.textContent = formatDist(radiusMeters);
+            }
+            setTarget(item.lat, item.lng, item.name);
+            map.setView([item.lat, item.lng], 15);
+          });
+
+          const name = document.createElement("div");
+          name.className = "saved-name";
+          name.textContent = item.name;
+
+          const coords = document.createElement("div");
+          coords.className = "saved-coords";
+          coords.textContent = `${item.lat.toFixed(4)}, ${item.lng.toFixed(4)} • ${item.radiusMeters || 500} m`;
+
+          info.appendChild(name);
+          info.appendChild(coords);
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn-sm";
+          delBtn.textContent = "Excluir";
+          delBtn.addEventListener("click", () => {
+            const next = loadSaved().filter((_, i) => i !== index);
+            saveList(next);
+            renderSaved();
+          });
+
+          row.appendChild(info);
+          row.appendChild(delBtn);
+          elSavedList.appendChild(row);
+        });
+      }
+
+      elBtnParse.addEventListener("click", () => {
+        const parsed = parseLocationInput(elInputCoords.value);
+        if (!parsed) {
+          setMsg("Formato inválido. Cole coordenadas (-22.90, -43.17) ou um link do Google Maps.");
+          return;
+        }
+        setTarget(parsed.lat, parsed.lng, "Local colado");
+        map.setView([parsed.lat, parsed.lng], 15);
+      });
+
+      elRadiusRange.addEventListener("input", () => {
+        radiusMeters = Number(elRadiusRange.value) || 500;
+        elRadiusLabel.textContent = `${radiusMeters} m`;
+        elMetricRadius.textContent = formatDist(radiusMeters);
+        if (targetCircle) targetCircle.setRadius(radiusMeters);
+        updateDistance();
+      });
+
+      elBtnToggleAlarm.addEventListener("click", toggleAlarm);
+      elBtnStopRing.addEventListener("click", stopAlarm);
+      elBtnPip.addEventListener("click", togglePip);
+
+      elBtnTestSound.addEventListener("click", () => {
+        playBeepBurst();
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        setMsg("Som de alarme testado.");
+      });
+
+      elBtnCenter.addEventListener("click", () => {
+        startGeoWatch();
+        if (userPos) {
+          map.setView([userPos.lat, userPos.lng], 15);
+          setMsg("Mapa centralizado na sua posição.");
+        } else {
+          setMsg("Aguardando sinal de GPS...");
+        }
+      });
+
+      elBtnSaveTarget.addEventListener("click", () => {
+        if (!target) return;
+        const name = (elInputSaveName.value || "").trim() || `Destino ${loadSaved().length + 1}`;
+        const list = loadSaved();
+        list.unshift({
+          name,
+          lat: target.lat,
+          lng: target.lng,
+          radiusMeters
+        });
+        saveList(list);
+        target.name = name;
+        elInputSaveName.value = "";
+        renderSaved();
+        updateStatusUI();
+        setMsg(`Destino "${name}" salvo.`);
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible" && isArmed && !wakeLock) {
+          requestWakeLock();
+        }
+      });
+
+      initMap();
+      renderSaved();
+      updateStatusUI();
+      startGeoWatch();
+
+      try {
+        const last = JSON.parse(localStorage.getItem(LAST_TARGET_KEY) || "null");
+        if (last && Number.isFinite(last.lat) && Number.isFinite(last.lng)) {
+          if (Number.isFinite(last.radiusMeters)) {
+            radiusMeters = last.radiusMeters;
+            elRadiusRange.value = String(radiusMeters);
+            elRadiusLabel.textContent = `${radiusMeters} m`;
+            elMetricRadius.textContent = formatDist(radiusMeters);
+          }
+          setTarget(last.lat, last.lng, last.name || "Último destino");
+          map.setView([last.lat, last.lng], 14);
+        }
+      } catch (_) {}
+
+      // Dentro do APK Capacitor os arquivos já estão embutidos localmente,
+      // então só registramos o Service Worker quando rodar fora do app nativo.
+      const isCapacitor = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+      if (!isCapacitor && "serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "nao-durma-no-ponto",
+  "version": "1.0.1",
+  "description": "Despertador por GPS com mapa escuro, destinos salvos e Picture-in-Picture.",
+  "private": true,
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}
