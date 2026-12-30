@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Não Durma" />
-  <meta name="description" content="Despertador por GPS com mapa escuro, destinos salvos e rastreamento em Picture-in-Picture." />
+  <meta name="description" content="Despertador por GPS com mapa escuro, destinos salvos e monitoramento em segundo plano." />
   <title>Não durma no ponto</title>
 
   <link rel="manifest" href="./manifest.json" />
@@ -307,12 +307,6 @@
       padding: 12px;
     }
 
-    .actions-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-
     .slider-head {
       display: flex;
       justify-content: space-between;
@@ -467,15 +461,6 @@
       color: #a1a1aa !important;
     }
 
-    .hidden-media {
-      position: fixed;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-      pointer-events: none;
-      left: -9999px;
-      top: -9999px;
-    }
   </style>
 </head>
 <body>
@@ -538,10 +523,6 @@
           Ativar despertador
         </button>
 
-        <div class="actions-grid">
-          <button id="btnPip" type="button">Picture-in-Picture</button>
-          <button id="btnTestSound" type="button">Testar alarme</button>
-        </div>
         <button id="btnNativePerms" type="button" class="wide" style="display:none; font-size:12px; color:var(--muted);">
           Ajustar permissões / bateria (2º plano)
         </button>
@@ -566,10 +547,7 @@
     <button id="btnStopRing" class="ring-stop-btn" type="button">Parar alarme</button>
   </div>
 
-  <div class="version-badge">v1.1.0</div>
-
-  <canvas id="pipCanvas" width="320" height="180" class="hidden-media"></canvas>
-  <video id="pipVideo" muted playsinline autoplay class="hidden-media"></video>
+  <div class="version-badge">v1.1.1</div>
 
   <script
     src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
@@ -591,8 +569,6 @@
       const elRadiusRange = document.getElementById("radiusRange");
       const elRadiusLabel = document.getElementById("radiusLabel");
       const elBtnToggleAlarm = document.getElementById("btnToggleAlarm");
-      const elBtnPip = document.getElementById("btnPip");
-      const elBtnTestSound = document.getElementById("btnTestSound");
       const elBtnCenter = document.getElementById("btnCenter");
       const elBtnNativePerms = document.getElementById("btnNativePerms");
       const hasNativeBridge = !!window.AndroidAlarmBridge;
@@ -609,9 +585,6 @@
       const elRingBanner = document.getElementById("ringBanner");
       const elRingDistText = document.getElementById("ringDistText");
       const elBtnStopRing = document.getElementById("btnStopRing");
-      const pipCanvas = document.getElementById("pipCanvas");
-      const pipVideo = document.getElementById("pipVideo");
-      const pipCtx = pipCanvas.getContext("2d");
 
       let map = null;
       let userMarker = null;
@@ -665,40 +638,6 @@
         elBtnToggleAlarm.textContent = isArmed ? "Desativar despertador" : "Ativar despertador";
         elBtnToggleAlarm.disabled = !target;
         elBtnSaveTarget.disabled = !target;
-        drawPipFrame();
-      }
-
-      function drawPipFrame() {
-        if (!pipCtx) return;
-        const w = pipCanvas.width;
-        const h = pipCanvas.height;
-        pipCtx.fillStyle = isRinging ? "#fafafa" : "#09090b";
-        pipCtx.fillRect(0, 0, w, h);
-
-        pipCtx.strokeStyle = isRinging ? "#09090b" : "#27272a";
-        pipCtx.lineWidth = 2;
-        pipCtx.strokeRect(8, 8, w - 16, h - 16);
-
-        const fg = isRinging ? "#09090b" : "#fafafa";
-        const muted = isRinging ? "#3f3f46" : "#a1a1aa";
-
-        pipCtx.fillStyle = muted;
-        pipCtx.font = "600 13px ui-monospace, monospace";
-        const stateText = isRinging ? "ALARME TOCANDO" : isArmed ? "MONITORANDO" : "PAUSADO";
-        pipCtx.fillText(stateText, 22, 34);
-
-        pipCtx.fillStyle = fg;
-        pipCtx.font = "700 44px ui-monospace, monospace";
-        pipCtx.fillText(formatDist(currentDistance), 22, 92);
-
-        pipCtx.fillStyle = muted;
-        pipCtx.font = "500 13px -apple-system, Roboto, sans-serif";
-        const targetLabel = target?.name ? target.name : target ? `${target.lat.toFixed(4)}, ${target.lng.toFixed(4)}` : "Sem destino";
-        pipCtx.fillText(targetLabel.slice(0, 28), 22, 126);
-
-        pipCtx.font = "500 12px ui-monospace, monospace";
-        const accText = currentAccuracy != null ? `GPS ±${Math.round(currentAccuracy)}m` : "GPS --";
-        pipCtx.fillText(`Raio ${radiusMeters}m  |  ${accText}`, 22, 154);
       }
 
       function initMap() {
@@ -759,12 +698,10 @@
         if (!userPos || !target) {
           currentDistance = null;
           elMetricDist.textContent = "--";
-          drawPipFrame();
-          return;
+            return;
         }
         currentDistance = haversine(userPos.lat, userPos.lng, target.lat, target.lng);
         elMetricDist.textContent = formatDist(currentDistance);
-        drawPipFrame();
 
         if (isArmed && !isRinging && currentDistance <= radiusMeters) {
           triggerAlarm();
@@ -964,29 +901,6 @@
         updateStatusUI();
       }
 
-      async function togglePip() {
-        if (!document.pictureInPictureEnabled) {
-          setMsg("Picture-in-Picture não está disponível neste navegador.");
-          return;
-        }
-        try {
-          if (document.pictureInPictureElement) {
-            await document.exitPictureInPicture();
-            setMsg("Picture-in-Picture fechado.");
-            return;
-          }
-          drawPipFrame();
-          if (!pipVideo.srcObject && pipCanvas.captureStream) {
-            pipVideo.srcObject = pipCanvas.captureStream(1);
-          }
-          await pipVideo.play();
-          await pipVideo.requestPictureInPicture();
-          setMsg("Picture-in-Picture ativo para acompanhar a distância.");
-        } catch (err) {
-          setMsg("Não foi possível abrir o Picture-in-Picture neste momento.");
-        }
-      }
-
       function loadSaved() {
         try {
           const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
@@ -1077,14 +991,6 @@
 
       elBtnToggleAlarm.addEventListener("click", toggleAlarm);
       elBtnStopRing.addEventListener("click", stopAlarm);
-      elBtnPip.addEventListener("click", togglePip);
-
-      elBtnTestSound.addEventListener("click", () => {
-        playBeepBurst();
-        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-        setMsg("Som de alarme testado.");
-      });
-
       elBtnCenter.addEventListener("click", () => {
         startGeoWatch();
         if (userPos) {
